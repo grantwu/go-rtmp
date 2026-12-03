@@ -9,6 +9,7 @@ package rtmp
 
 import (
 	"context"
+	"encoding/binary"
 	"io"
 	"math"
 	"sync"
@@ -224,6 +225,7 @@ func (cs *ChunkStreamer) readChunk() (*ChunkStreamReader, error) {
 
 	switch bh.fmt {
 	case 0:
+		reader.continuationTimestamp = mh.timestamp
 		reader.timestamp = mh.timestamp
 		reader.timestampDelta = 0 // reset
 		reader.messageLength = mh.messageLength
@@ -231,15 +233,21 @@ func (cs *ChunkStreamer) readChunk() (*ChunkStreamReader, error) {
 		reader.messageStreamID = mh.messageStreamID
 
 	case 1:
+		reader.continuationTimestamp = mh.timestampDelta
 		reader.timestampDelta = mh.timestampDelta
 		reader.messageLength = mh.messageLength
 		reader.messageTypeID = mh.messageTypeID
 
 	case 2:
+		reader.continuationTimestamp = mh.timestampDelta
 		reader.timestampDelta = mh.timestampDelta
 
 	case 3:
-		// DO NOTHING
+		if reader.continuationTimestamp >= 0xffffff {
+			if _, err := io.ReadFull(cs.r, cs.cacheBuffer[:4]); err != nil {
+				return nil, err
+			}
+		}
 
 	default:
 		panic("unsupported chunk") // TODO: fix
@@ -291,6 +299,19 @@ func (cs *ChunkStreamer) writeChunk(writer *ChunkStreamWriter) (bool, error) {
 	}
 	if err := encodeChunkMessageHeader(cs.w, writer.basicHeader.fmt, &writer.messageHeader); err != nil {
 		return false, err
+	}
+
+	switch writer.basicHeader.fmt {
+	case 0:
+		writer.continuationTimestamp = writer.messageHeader.timestamp
+	case 1, 2:
+		writer.continuationTimestamp = writer.messageHeader.timestampDelta
+	case 3:
+		if writer.continuationTimestamp >= 0xffffff {
+			if err := binary.Write(cs.w, binary.BigEndian, writer.continuationTimestamp); err != nil {
+				return false, err
+			}
+		}
 	}
 
 	if _, err := io.CopyN(cs.w, writer, int64(expectLen)); err != nil {
