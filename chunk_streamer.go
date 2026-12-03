@@ -206,6 +206,10 @@ func (cs *ChunkStreamer) readChunk() (*ChunkStreamReader, error) {
 	}
 	//cs.logger.Debugf("(READ) MessageHeader = %+v", mh)
 
+	if limit := cs.config.MaxMessageSize; limit != 0 && mh.messageLength > limit {
+		return nil, errors.Errorf("RTMP message length %d exceeds configured limit %d", mh.messageLength, limit)
+	}
+
 	reader, err := cs.prepareChunkReader(bh.chunkStreamID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "Failed to prepare chunk reader")
