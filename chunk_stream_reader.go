@@ -15,6 +15,9 @@ type ChunkStreamReader struct {
 	basicHeader   chunkBasicHeader
 	messageHeader chunkMessageHeader
 
+	// Type 3 inherits the timestamp field of the last type 0, 1 or 2 header.
+	continuationTimestamp uint32
+
 	timestamp       uint32
 	timestampDelta  uint32
 	messageLength   uint32 // max, 24bits
